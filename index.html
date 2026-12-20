@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#006A4E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Dad's Sports</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; background: #0e1a14; color: #fff; }
+  header { background: linear-gradient(135deg, #006A4E, #004d38); border-bottom: 4px solid #FFB612; padding: 18px 16px 12px; text-align: center; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 22px; color: #FFB612; letter-spacing: 1px; }
+  header p { font-size: 12px; opacity: .8; margin-top: 2px; }
+  nav { display: flex; background: #004d38; position: sticky; top: 74px; z-index: 4; overflow-x: auto; }
+  nav button { flex: 1; min-width: 110px; padding: 14px 10px; background: none; border: none; color: #cfe6dc; font-size: 15px; font-weight: 600; border-bottom: 3px solid transparent; }
+  nav button.active { color: #FFB612; border-bottom-color: #FFB612; }
+  main { padding: 14px; max-width: 700px; margin: 0 auto; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #FFB612; margin: 18px 0 8px; }
+  .card { background: #16281f; border-left: 4px solid #006A4E; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .card.live { border-left-color: #ff3b3b; }
+  .meta { font-size: 12px; color: #9fbfb0; margin-bottom: 6px; }
+  .row { display: flex; justify-content: space-between; align-items: center; font-size: 16px; padding: 3px 0; gap: 10px; }
+  .score { font-weight: 700; font-size: 18px; color: #FFB612; white-space: nowrap; }
+  .report { font-size: 12px; color: #9fbfb0; margin-top: 6px; }
+  .badge { display: inline-block; background: #ff3b3b; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-left: 6px; }
+  .msg { text-align: center; color: #9fbfb0; padding: 30px 10px; line-height: 1.5; }
+  button.refresh { display: block; margin: 16px auto; background: #FFB612; color: #0e1a14; border: none; border-radius: 22px; padding: 11px 26px; font-weight: 700; font-size: 15px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>DAD'S SPORTS</h1>
+  <p id="updated">Loading...</p>
+</header>
+
+<nav id="tabs"></nav>
+
+<main id="content"></main>
+
+<script>
+// ====== PASTE YOUR KEY BETWEEN THE QUOTE MARKS ======
+const API_KEY = "ffc1a499-ba46-4812-9633-31d3484c4050";
+// ====================================================
+
+// Each tab searches by team name or league name.
+// If a tab shows nothing, change the name here to match what Highlightly uses.
+const TABS = [
+  { name: "Springboks", sport: "rugby",   team: "South Africa" },
+  { name: "URC",        sport: "rugby",   league: "United Rugby Championship" },
+  { name: "Proteas",    sport: "cricket", team: "South Africa" },
+  { name: "Australia",  sport: "cricket", team: "Australia" }
+];
+
+const BASE = { rugby: "https://rugby.highlightly.net", cricket: "https://cricket.highlightly.net"};
+let current = 0;
+const tabsEl = document.getElementById("tabs");
+const contentEl = document.getElementById("content");
+const updatedEl = document.getElementById("updated");
+
+TABS.forEach((t, i) => {
+  const b = document.createElement("button");
+  b.textContent = t.name;
+  b.onclick = () => { current = i; render(); load(); };
+  tabsEl.appendChild(b);
+});
+
+function render() {
+  [...tabsEl.children].forEach((b, i) => b.classList.toggle("active", i === current));
+}
+
+function isoDay(offset) {
+  const d = new Date(); d.setDate(d.getDate() + offset);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return y + "-" + m + "-" + day;
+}
+
+async function callApi(sport, params) {
+  const q = new URLSearchParams({ ...params, limit: 100 });
+  const res = await fetch(BASE[sport] + "/matches?" + q, {
+    headers: { "x-rapidapi-key": API_KEY }
+  });
+  if (!res.ok) throw new Error("Error " + res.status);
+  const json = await res.json();
+  return json.data || [];
+}
+
+// Asks for home games and away games separately, then joins them.
+async function fetchMatches(tab, date) {
+  if (tab.league) {
+    return callApi(tab.sport, { leagueName: tab.league, date: date });
+  }
+  const [home, away] = await Promise.all([
+    callApi(tab.sport, { homeTeamName: tab.team, date: date }).catch(() => []),
+    callApi(tab.sport, { awayTeamName: tab.team, date: date }).catch(() => [])
+  ]);
+  return home.concat(away);
+}
+
+function matchTime(m) {
+  return m.startTime || m.date || m.startDate || "";
+}
+
+function scoreParts(m, sport) {
+  if (sport === "cricket") {
+    const t = m.state && m.state.teams;
+    return [t && t.home && t.home.score || "", t && t.away && t.away.score || ""];
+  }
+  const s = (m.state && m.state.score) || "";
+  const p = s.split(" - ");
+  return [p[0] || "", p[1] || ""];
+}
+
+function cardHTML(m, sport) {
+  const state = (m.state && m.state.description) || "";
+  const live = /first half|second half|half time|in play|innings break|drinks|lunch|tea|stumps|extra time/i.test(state);
+  const t = matchTime(m);
+  const when = t ? new Date(t).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const comp = (m.league && m.league.name) || "";
+  const fmt = m.format ? " · " + m.format : "";
+  const sc = scoreParts(m, sport);
+  const report = (m.state && m.state.report) ? '<div class="report">' + m.state.report + '</div>' : "";
+  return '<div class="card ' + (live ? "live" : "") + '">' +
+    '<div class="meta">' + comp + fmt + ' · ' + when + (live ? '<span class="badge">LIVE</span>' : (state ? ' · ' + state : "")) + '</div>' +
+    '<div class="row"><span>' + ((m.homeTeam && m.homeTeam.name) || "TBC") + '</span><span class="score">' + sc[0] + '</span></div>' +
+    '<div class="row"><span>' + ((m.awayTeam && m.awayTeam.name) || "TBC") + '</span><span class="score">' + sc[1] + '</span></div>' +
+    report + '</div>';
+}
+
+async function load() {
+  const tab = TABS[current];
+  contentEl.innerHTML = '<div class="msg">Loading...</div>';
+  try {
+    // Last 4 days of results, today, and the next 10 days of fixtures
+    const days = [];
+    for (let d = -4; d <= 10; d++) days.push(d);
+    const lists = await Promise.all(days.map(d => fetchMatches(tab, isoDay(d)).catch(() => [])));
+    const all = lists.flat().sort((a, b) => new Date(matchTime(a)) - new Date(matchTime(b)));
+    const seen = new Set();
+    const uniq = all.filter(m => !seen.has(m.id) && seen.add(m.id));
+    const now = Date.now();
+    const finished = m => /finished|abandoned|cancelled/i.test((m.state && m.state.description) || "");
+    const past = uniq.filter(m => finished(m) || new Date(matchTime(m)) < now - 12 * 3600e3).reverse();
+    const rest = uniq.filter(m => past.indexOf(m) === -1);
+    let html = "";
+    if (rest.length) html += "<h2>Live and upcoming</h2>" + rest.map(m => cardHTML(m, tab.sport)).join("");
+    if (past.length) html += "<h2>Recent results</h2>" + past.map(m => cardHTML(m, tab.sport)).join("");
+    if (!html) html = '<div class="msg">No matches in the last few days or the next week and a bit.<br>If you expected some, the team name may need tweaking.</div>';
+    contentEl.innerHTML = html + '<button class="refresh" onclick="load()">Refresh</button>';
+    updatedEl.textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch (e) {
+    contentEl.innerHTML = '<div class="msg">Could not load scores. Check the key and try again.</div>';
+  }
+}
+
+render();
+load();
+setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>
