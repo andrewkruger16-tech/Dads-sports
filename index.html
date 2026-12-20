@@ -80,11 +80,22 @@ function isoDay(offset) {
 }
 
 async function callApi(sport, params) {
-  const q = new URLSearchParams({ ...params, limit: 100 });
+  const q = new URLSearchParams({
+    ...params,
+    limit: 100,
+    timezone: "Australia/Perth"
+  });
+
   const res = await fetch(BASE[sport] + "/matches?" + q, {
     headers: { "x-rapidapi-key": API_KEY }
   });
-  if (!res.ok) throw new Error("Error " + res.status);
+
+  if (res.status === 204) return [];
+
+  if (!res.ok) {
+    throw new Error("Highlightly error: " + res.status);
+  }
+
   const json = await res.json();
   return json.data || [];
 }
